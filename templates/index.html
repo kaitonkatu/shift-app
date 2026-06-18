@@ -6,10 +6,170 @@
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
 </head>
 <body>
+
 <h2>シフトカレンダー</h2>
+
+<button id="adminBtn">管理者ログイン</button>
+
+<button id="logoutBtn" style="display:none;">
+ログアウト
+</button>
+
+<button id="shiftBtn">
+募集締切
+</button>
+
+<span id="adminStatus"></span>
+
+<div id="shiftStatus"></div>
+
 <div id="calendar"></div>
+<div id="menuBox" style="
+display:none;
+position:fixed;
+top:50%;
+left:50%;
+transform:translate(-50%,-50%);
+background:white;
+border:1px solid #ccc;
+padding:20px;
+z-index:9999;
+">
+
+<h3>シフト操作</h3>
+
+<button id="editBtn">編集</button>
+
+<button id="deleteBtn">削除</button>
+
+<button id="closeBtn">閉じる</button>
+
+<hr>
+
+<div id="editForm" style="display:none;">
+
+  <p>名前</p>
+  <input type="text" id="editName">
+
+  <p>開始時間</p>
+  <input type="number" id="editStart" min="0" max="23">
+
+  <p>終了時間</p>
+  <input type="number" id="editEnd" min="0" max="23">
+
+  <br><br>
+
+  <button id="saveEditBtn">
+    保存
+  </button>
+
+</div>
+
+</div>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+ let isAdmin = false;
+ let shiftOpen = true;
+ let selectedEvent = null;
+
+fetch('/is_admin')
+  .then(res => res.json())
+  .then(data => {
+
+    isAdmin = data.admin;
+
+    if (isAdmin) {
+
+      document.getElementById("adminStatus").innerText =
+        " 管理者モード";
+
+      document.getElementById("logoutBtn").style.display =
+        "inline-block";
+
+    }
+
+
+  });
+
+  fetch('/is_open')
+  .then(res => res.json())
+  .then(data => {
+
+    shiftOpen = data.open;
+
+    document.getElementById("shiftStatus").innerText =
+      shiftOpen
+      ? "現在：募集中"
+      : "現在：締切中";
+
+  });
+
+document.getElementById("adminBtn").onclick = function() {
+
+  const password = prompt("管理者パスワード");
+
+  if (!password) return;
+
+  fetch('/admin_login', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      password: password
+    })
+  })
+  .then(res => res.json())
+  .then(data => {
+
+    if (data.success) {
+
+      isAdmin = true;
+
+      document.getElementById("adminStatus").innerText =
+        " 管理者モード";
+      document.getElementById("logoutBtn")
+        .style.display = "inline-block";
+
+      alert("ログイン成功");
+
+    } else {
+
+      alert("パスワードが違います");
+
+    }
+
+  });
+
+};
+
+document.getElementById("shiftBtn").onclick =
+function() {
+
+  if (!isAdmin) {
+
+    alert("管理者のみ変更できます");
+
+    return;
+  }
+
+  fetch('/toggle_shift', {
+    method: 'POST'
+  })
+  .then(res => res.json())
+  .then(data => {
+
+    shiftOpen = data.open;
+
+    document.getElementById("shiftStatus").innerText =
+      shiftOpen
+      ? "現在：募集中"
+      : "現在：締切中";
+
+  });
+
+};
+
  const calendarEl = document.getElementById('calendar');
  const calendar = new FullCalendar.Calendar(calendarEl, {
    initialView: 'dayGridMonth',
@@ -25,6 +185,14 @@ document.addEventListener('DOMContentLoaded', function() {
    },
    // ✅ シフト追加
    dateClick: function(info) {
+    if (!shiftOpen && !isAdmin) {
+
+    alert("現在シフト募集は締切中です");
+
+    return;
+
+
+    }
      const nameInput = prompt("名前");
      if (!nameInput) return;
      let name = nameInput.trim();
@@ -62,17 +230,150 @@ document.addEventListener('DOMContentLoaded', function() {
      }).then(() => calendar.refetchEvents());
    },
    // ✅ 削除
-   eventClick: function(info) {
-     if(confirm("削除する？")) {
-       fetch('/delete', {
-         method: 'POST',
-         headers: {'Content-Type': 'application/json'},
-         body: JSON.stringify({id: info.event.id})
-       }).then(() => calendar.refetchEvents());
-     }
-   }
+  eventClick: function(info) {
+
+    if (!shiftOpen && !isAdmin) {
+
+      alert("現在は締切中です");
+
+      return;
+
+    }
+
+    selectedEvent = info.event;
+
+    document.getElementById("menuBox").style.display =
+      "block";
+
+  }
  });
  calendar.render();
+ document.getElementById("closeBtn").onclick =
+function() {
+
+  document.getElementById("menuBox").style.display =
+    "none";
+
+};
+
+document.getElementById("deleteBtn").onclick =
+function() {
+
+  if (!selectedEvent) return;
+
+  if (!confirm("削除しますか？")) return;
+
+  fetch('/delete', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      id: selectedEvent.id
+    })
+  }).then(() => {
+
+    calendar.refetchEvents();
+
+    document.getElementById("menuBox").style.display =
+      "none";
+
+  });
+
+};
+document.getElementById("editBtn").onclick =
+function() {
+
+  if (!selectedEvent) return;
+
+  document.getElementById("editForm").style.display =
+    "block";
+
+  document.getElementById("editName").value =
+    selectedEvent.title.split(" ")[0];
+
+  const timeText =
+    selectedEvent.title.split(" ")[1];
+
+  const times =
+    timeText.split("-");
+
+  document.getElementById("editStart").value =
+    parseInt(times[0]);
+
+  document.getElementById("editEnd").value =
+    parseInt(times[1]);
+
+};
+document.getElementById("saveEditBtn").onclick =
+function() {
+
+  const name =
+    document.getElementById("editName").value;
+
+  const startHour =
+    document.getElementById("editStart").value;
+
+  const endHour =
+    document.getElementById("editEnd").value;
+
+  const date =
+    selectedEvent.startStr.substring(0, 10);
+
+  const start =
+    date + "T" +
+    String(startHour).padStart(2,"0") +
+    ":00";
+
+  const end =
+    date + "T" +
+    String(endHour).padStart(2,"0") +
+    ":00";
+
+  fetch('/update', {
+    method: 'POST',
+    headers: {
+      'Content-Type':'application/json'
+    },
+    body: JSON.stringify({
+      id: selectedEvent.id,
+      name: name,
+      start: start,
+      end: end
+    })
+  })
+  .then(() => {
+
+    calendar.refetchEvents();
+
+    document.getElementById("menuBox").style.display =
+      "none";
+
+    document.getElementById("editForm").style.display =
+      "none";
+
+  });
+
+};
+document.getElementById("logoutBtn").onclick =
+function() {
+
+  fetch('/admin_logout')
+    .then(() => {
+
+      isAdmin = false;
+
+      document.getElementById("adminStatus")
+        .innerText = "";
+
+      document.getElementById("logoutBtn")
+        .style.display = "none";
+
+      alert("ログアウトしました");
+
+    });
+
+};
 });
 </script>
 </body>
